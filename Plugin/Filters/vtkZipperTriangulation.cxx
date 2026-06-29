@@ -643,6 +643,7 @@ int vtkZipperTriangulation::RequestData(vtkInformation* vtkNotUsed(request),
 
     // Get the input and output
     vtkPolyData* input = vtkPolyData::SafeDownCast(inInfo->Get(vtkDataObject::DATA_OBJECT()));
+    vtkPolyData* output = vtkPolyData::SafeDownCast(outInfo->Get(vtkDataObject::DATA_OBJECT()));
 
     // deep copy for initialization
     vtkNew<vtkPolyData> mesh;
@@ -662,6 +663,11 @@ int vtkZipperTriangulation::RequestData(vtkInformation* vtkNotUsed(request),
     vtkIdType numVertices = mesh->GetNumberOfVerts();
 
     vtkIdType numEdges = mesh->GetNumberOfLines();
+    if (numPoints == 0 || numEdges == 0) {
+        output->ShallowCopy(mesh);
+        return 1;
+    }
+
     double prevZ = mesh->GetPoint(0)[2];
     int integral = 1;
     for (vtkIdType i = 0; i < numPoints; ++i) {
@@ -749,11 +755,15 @@ int vtkZipperTriangulation::RequestData(vtkInformation* vtkNotUsed(request),
     std::vector<double> e_upd(numEdges, std::numeric_limits<double>::max()); // distance to the nearest edge to avoid conflict with two eges from slice s
 
     // Iterate over each edge at each slice to find the nearest edge from the next slice
-    for (vtkIdType s = slices_begin; s <= slices_end; s++) {
+    for (vtkIdType s = slices_begin; s < slices_end; s++) {
         const auto& edges_btm_slice = edges_slice_s[s - slices_begin];
         const auto& edges_up_slice = edges_slice_s[s - slices_begin + 1];
         double min_dist = std::numeric_limits<double>::max();
         //double max_dist = -1;
+
+        if (edges_btm_slice.empty() || edges_up_slice.empty()) {
+            continue;
+        }
 
         for (vtkIdType e : edges_btm_slice) {
             vtkIdType min_dist_edge = -1; // Initialize with -1 indicating no nearest edge found
@@ -766,6 +776,11 @@ int vtkZipperTriangulation::RequestData(vtkInformation* vtkNotUsed(request),
                     min_dist_edge = e2;
                 }
             }
+            if (min_dist_edge == -1) {
+                e_up[e] = -1;
+                continue;
+            }
+
             e_up[e] = min_dist_edge;
             if (e_upd[min_dist_edge] > min_dist)//valid pair found 
             {
@@ -842,6 +857,10 @@ int vtkZipperTriangulation::RequestData(vtkInformation* vtkNotUsed(request),
                         min_dist_edge = e1;
                     }
                 }
+                if (min_dist_edge == -1) {
+                    continue;
+                }
+
                 e_btm[e2] = min_dist_edge;
                 if (e_upd[e2]>min_dist)
                 {
@@ -920,7 +939,6 @@ int vtkZipperTriangulation::RequestData(vtkInformation* vtkNotUsed(request),
  
 
      
-    vtkPolyData* output = vtkPolyData::SafeDownCast(outInfo->Get(vtkDataObject::DATA_OBJECT()));
     output->ShallowCopy(final);
 
 
